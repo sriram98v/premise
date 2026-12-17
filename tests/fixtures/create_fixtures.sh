@@ -76,8 +76,12 @@ for i, (r1, r2) in enumerate(all_pairs, 1):
     print(f"  read{i}: R1={r1} R2={r2} (R2 in FASTQ is rc of ref at pos {([0,10,20]+[0,10])[i-1]+50})")
     assert len(r1) == READ_LEN, f"R1 too short: {len(r1)}"
     assert len(r2) == READ_LEN, f"R2 too short: {len(r2)}"
-
 print("Done.")
+
 PYEOF
 
+echo "Gzipping read pairs"
+for f in r1 r2; do
+    gzip -nc "$FIXTURES_DIR/$f.fastq" > "$FIXTURES_DIR/$f.fastq.gz"
+done
 echo "Fixtures written to $FIXTURES_DIR"

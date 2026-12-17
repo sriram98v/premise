@@ -5,12 +5,12 @@ use crate::{RefIndex, SeqId};
 use anyhow::{Context, Result};
 use bio::io::{fasta, fastq};
 use chrono::Local;
-use flate2::read::GzDecoder;
+use flate2::read::MultiGzDecoder;
 use haystackfm::alphabet::{self, encode_byte};
 use haystackfm::{DnaSequence, RlFmIndexConfig as RefIndexConfig};
 use std::collections::{BTreeSet, HashMap};
 use std::fs::File;
-use std::io::{BufReader, Cursor, Write};
+use std::io::{BufRead, BufReader, Cursor, Write};
 
 /// Default depth of the k-mer lookup tables that seed the SMEM search: fastest in a
 /// depth sweep on the benchmark reference (deeper tables cost more cache misses than
@@ -186,23 +186,20 @@ where
 
 /// Load one mate's reads from a FASTQ or gzipped FASTQ file into a read-ID map.
 pub fn load_fastq(path: &str, mate: &str, suffix: &str) -> Result<HashMap<ReadID, Read>> {
-    let f =
-        File::open(path).with_context(|| format!("failed to open {mate} reads file '{path}'"))?;
-    match get_extension_from_filename(path) {
-        Some("gz") => {
-            let records = fastq::Reader::from_bufread(BufReader::new(GzDecoder::new(f))).records();
-            Ok(collect_fastq_reads(records, mate, path, |id| {
-                ReadID(id.to_string())
-            }))
-        }
-        Some("fastq") | Some("fq") => {
-            let records = fastq::Reader::from_bufread(BufReader::new(f)).records();
-            Ok(collect_fastq_reads(records, mate, path, |id| {
-                ReadID(id.strip_suffix(suffix).unwrap_or(id).to_string())
-            }))
-        }
-        _ => Err(anyhow::anyhow!("Unsupported {mate} file type: {path}")),
-    }
+    let f = File::open(path)
+        .with_context(|| format!("failed to open {mate} reads file '{path}'"))?;
+
+    let reader: Box<dyn BufRead> = match get_extension_from_filename(path) {
+        Some("gz") => Box::new(BufReader::new(MultiGzDecoder::new(f))),
+        Some("fastq") | Some("fq") => Box::new(BufReader::new(f)),
+        _ => anyhow::bail!("Unsupported {mate} file type: {path}"),
+    };
+
+    let records = fastq::Reader::from_bufread(reader).records();
+    let reads = collect_fastq_reads(records, mate, path, |id| {
+        ReadID(id.strip_suffix(suffix).unwrap_or(id).to_string())
+    });
+    Ok(reads)
 }
 
 /// Load forward (R1) reads; see [`load_fastq`].
